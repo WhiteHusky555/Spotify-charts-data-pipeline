@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
+# Готовит настройки подключения Airflow к PostgreSQL и запускает выбранную службу.
+# Docker вызывает этот скрипт внутри контейнеров при старте и проверке базы.
+
 set -euo pipefail
 
-# Этот файл выполняется внутри Linux-контейнеров PostgreSQL и Airflow.
 : "${LAB_PASSWORD:?Задайте LAB_PASSWORD перед запуском Docker Compose}"
 
-# Сохраняем совместимость с паролями и ключами ранее созданных томов.
+# Для доступа к уже созданной базе нужен тот же пароль стенда, что и при первом запуске.
 db_password=$(printf 'postgres:%s' "$LAB_PASSWORD" | sha256sum | cut -d ' ' -f1)
 
 case "${1:-}" in
     postgres)
+        # Запускает базу, где Airflow хранит пользователей, подключения и историю задач.
         export POSTGRES_PASSWORD="$db_password"
         unset LAB_PASSWORD
         exec docker-entrypoint.sh postgres
         ;;
     check-postgres)
-        # На localhost PostgreSQL может доверять клиенту. Проверяем пароль по сети.
+        # Проверяет, принимает ли база подключение с учётными данными Airflow.
         export PGPASSWORD="$db_password"
         exec psql -w -X -h postgres -U spotify -d spotify -c '\conninfo'
         ;;
     airflow)
+        # Настраивает доступ к базе и защиту сохранённых подключений Airflow.
         shift
         export AIRFLOW__DATABASE__SQL_ALCHEMY_CONN="postgresql+psycopg2://spotify:$db_password@postgres/spotify"
         web_key=$(printf 'web:%s' "$LAB_PASSWORD" | sha256sum | cut -d ' ' -f1)

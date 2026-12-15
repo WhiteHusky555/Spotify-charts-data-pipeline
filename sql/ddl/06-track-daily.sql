@@ -1,4 +1,7 @@
--- Охват трека по странам на дату снимка. Одна страна учитывается один раз.
+-- Создаёт дневную витрину по трекам. Показывает, в скольких странах трек попал
+-- в чарт и в первую десятку, а также какое место было лучшим за день.
+
+-- Таблица хранит промежуточные итоги по каждому треку и дню.
 CREATE TABLE IF NOT EXISTS data_marts.track_daily
 (
     snapshot_date Date,
@@ -11,7 +14,7 @@ ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMM(snapshot_date)
 ORDER BY (spotify_id, snapshot_date);
 
--- Чарт без кода страны сохраняется в первой витрине и не увеличивает охват.
+-- Добавляет в расчёт новые записи из spotify_clean с известной страной.
 CREATE MATERIALIZED VIEW IF NOT EXISTS data_marts.mv_track_daily
 TO data_marts.track_daily AS
 SELECT
@@ -24,6 +27,7 @@ FROM storage.spotify_clean
 WHERE market != 'UNSPECIFIED'
 GROUP BY spotify_id, snapshot_date;
 
+-- Для отчёта в DBeaver объединяет порции за день и учитывает каждую страну один раз.
 CREATE VIEW IF NOT EXISTS data_marts.track_daily_view AS
 SELECT
     snapshot_date,

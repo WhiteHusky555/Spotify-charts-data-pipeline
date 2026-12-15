@@ -1,4 +1,7 @@
--- Подключаем источник последним, когда таблицы и витрины уже готовы.
+-- Подключает ClickHouse к топику spotify_stream и запускает приём сообщений в spotify_raw.
+-- Выполняйте этот файл после создания таблиц и представлений.
+
+-- Читает сообщения из Kafka и сопоставляет поля JSON с колонками чарта.
 CREATE TABLE IF NOT EXISTS staging.spotify_queue
 (
     spotify_id Nullable(String),
@@ -38,7 +41,8 @@ SETTINGS
     kafka_flush_interval_ms = 5000,
     kafka_max_block_size = 10000;
 
--- Для корректного сообщения Kafka Engine возвращает пустую строку в _error.
+-- Записывает в raw данные и адрес каждого сообщения в Kafka.
+-- При ошибке разбора сохраняет исходный текст в _raw_message и объяснение в _error.
 CREATE MATERIALIZED VIEW IF NOT EXISTS staging.mv_spotify_kafka
 TO staging.spotify_raw AS
 SELECT

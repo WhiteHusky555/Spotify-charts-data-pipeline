@@ -1,4 +1,8 @@
-"""Check all Airflow components, since /health can return 200 on partial failure."""
+"""Сообщает Docker, готов ли Airflow к работе.
+
+Проверяет базу метаданных, планировщик и службу ожидания событий.
+Если какой-либо компонент сообщает о сбое, проверка завершается с ошибкой.
+"""
 
 import json
 from urllib.request import urlopen

@@ -1,5 +1,8 @@
--- FULL JOIN обнаруживает в том числе группы, которые есть только с одной стороны.
--- Для приблизительного p95 показываем расхождение отдельно от точных метрик.
+-- Сравнивает обе витрины с прямым расчётом по записям storage.spotify_clean.
+-- Проверьте, что число групп больше нуля. При совпадении результатов mismatches равно 0.
+
+-- Сверяет показатели чартов по рынкам и дням. Для приблизительного перцентиля
+-- отдельно выводит максимальное расхождение в миллисекундах (max_p95_delta_ms).
 SELECT
     count() AS market_groups,
     countIf(a.chart_entries = 0 OR b.chart_entries = 0
@@ -21,7 +24,7 @@ FROM
 FULL OUTER JOIN data_marts.market_daily_view AS b USING (snapshot_date, market)
 SETTINGS join_use_nulls = 0;
 
--- В расчёт географического охвата входят только известные страны.
+-- Сверяет охват трека, попадания в топ-10 и лучшее место по странам с известным кодом.
 SELECT count() AS track_groups,
        countIf(a.markets != b.markets OR a.top10_markets != b.top10_markets
            OR a.best_rank != b.best_rank) AS mismatches

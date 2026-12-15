@@ -1,4 +1,8 @@
-"""Initialise Airflow metadata after 'airflow db migrate'."""
+"""Готовит Airflow к первому входу и работе с данными Spotify.
+
+Создаёт администратора, настраивает подключения к ClickHouse и Kafka.
+Если ClickHouse недоступен или у топика нет трёх партиций, запуск прерывается.
+"""
 
 import json
 import os
@@ -10,6 +14,7 @@ from confluent_kafka.admin import AdminClient
 
 
 def create_admin(password):
+    # При повторном запуске сохраняет существующую учётную запись spotify.
     security = cached_app().appbuilder.sm
     if not security.find_user(username="spotify"):
         user = security.add_user(
@@ -21,6 +26,7 @@ def create_admin(password):
 
 
 def configure_connections(password):
+    # Создаёт или обновляет подключения, которые будут использовать задачи Airflow.
     kafka = {
         "bootstrap.servers": "kafka:9092",
         "group.id": "airflow_kafka_watcher_group",
@@ -44,6 +50,7 @@ def configure_connections(password):
                 connection.id = existing.id
                 session.merge(connection)
 
+    # Проверяет, что Airflow может подключиться к ClickHouse с сохранёнными настройками.
     client = Connection.get_connection_from_secrets('spotify_clickhouse').get_hook().get_client()
     try:
         if not client.ping():
@@ -51,6 +58,7 @@ def configure_connections(password):
     finally:
         client.close()
 
+    # Проверяет наличие топика и число партиций, по которым генератор распределяет данные.
     broker = AdminClient({"bootstrap.servers": kafka["bootstrap.servers"]})
     topic = broker.list_topics(timeout=10).topics.get("spotify_stream")
     if topic is None or topic.error or len(topic.partitions) != 3:

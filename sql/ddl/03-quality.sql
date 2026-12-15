@@ -1,5 +1,8 @@
--- Обе ветки ETL используют одну классификацию. Пустая причина означает допуск.
--- Сначала разбираем числа в широких типах, затем проверяем границы и только потом сужаем.
+-- Создаёт три представления для проверки входящих сообщений и отбора строк за период.
+-- Они показывают результат проверки при чтении. Перенос в целевые таблицы выполняет ETL.
+
+-- Для каждой записи из raw показывает первую найденную ошибку.
+-- Пустое поле error_reason означает, что запись прошла все проверки.
 CREATE VIEW IF NOT EXISTS staging.spotify_classified AS
 WITH
     value -> toInt64OrNull(if(match(value, '^-?[0-9]{1,10}$'), value, NULL)) AS parse_int,
@@ -60,7 +63,8 @@ SELECT
     ) AS error_reason
 FROM staging.spotify_raw;
 
--- Два непересекающихся представления читают один полуинтервал (начало, конец].
+-- Возвращает проверенные строки для storage.spotify_clean за указанный период приёма.
+-- Запись на начальной границе исключается, на конечной входит в результат.
 CREATE VIEW IF NOT EXISTS staging.spotify_valid_view AS
 SELECT
     assumeNotNull(spotify_id) AS spotify_id,
@@ -95,7 +99,8 @@ WHERE record_inserted_at > {inserted_at_start:DateTime64(3, 'Europe/Moscow')}
   AND record_inserted_at <= {inserted_at_end:DateTime64(3, 'Europe/Moscow')}
   AND error_reason = '';
 
--- Исходные поля остаются строками, чтобы при разборе ошибки видеть точное значение.
+-- За тот же период возвращает отклонённые строки для staging.spotify_errors.
+-- Сохраняет исходные значения полей, причину отказа и текст битого сообщения.
 CREATE VIEW IF NOT EXISTS staging.spotify_errors_view AS
 SELECT
     spotify_id, name, artists, daily_rank, daily_movement, weekly_movement,

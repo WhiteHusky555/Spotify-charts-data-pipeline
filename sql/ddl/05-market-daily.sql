@@ -1,4 +1,7 @@
--- Один чарт за день. Сумма длительностей показывает время однократного проигрывания подборки.
+-- Создаёт дневную витрину по рынкам. Она показывает размер чарта, общую длительность
+-- подборки, среднюю популярность и распределение длительности треков.
+
+-- Таблица хранит промежуточные итоги по каждому рынку и дню.
 CREATE TABLE IF NOT EXISTS data_marts.market_daily
 (
     snapshot_date Date,
@@ -14,7 +17,7 @@ ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMM(snapshot_date)
 ORDER BY (market, snapshot_date);
 
--- MV обрабатывает только вставленный блок. Среднее и перцентиль храним как состояния.
+-- При вставке в spotify_clean добавляет итоги по новым записям.
 CREATE MATERIALIZED VIEW IF NOT EXISTS data_marts.mv_market_daily
 TO data_marts.market_daily AS
 SELECT
@@ -29,7 +32,7 @@ SELECT
 FROM storage.spotify_clean
 GROUP BY market, snapshot_date;
 
--- Merge объединяет порции одного дня даже до фонового слияния частей.
+-- Для отчёта в DBeaver объединяет все порции в одну строку на рынок и день.
 CREATE VIEW IF NOT EXISTS data_marts.market_daily_view AS
 SELECT
     snapshot_date,

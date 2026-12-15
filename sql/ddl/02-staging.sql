@@ -1,4 +1,6 @@
--- В raw сохраняем исходные значения до проверки типов, включая ошибочные.
+-- Создаёт две таблицы для разбора входящего потока и поиска причин брака.
+-- В spotify_raw попадают все сообщения из Kafka, в том числе битый JSON.
+
 CREATE TABLE IF NOT EXISTS staging.spotify_raw
 (
     spotify_id Nullable(String),
@@ -37,10 +39,11 @@ CREATE TABLE IF NOT EXISTS staging.spotify_raw
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(record_inserted_at)
 ORDER BY (record_inserted_at, _partition, _offset)
--- Старые даты чартов не должны приводить к немедленному удалению новых сообщений.
+-- Срок хранения в raw составляет 30 дней с момента приёма сообщения.
 TTL toDateTime(record_inserted_at) + INTERVAL 30 DAY DELETE;
 
--- Карантин хранит исходную запись и причину отказа дольше, чем буфер raw.
+-- В spotify_errors процесс ETL записывает отклонённые строки вместе с причиной отказа.
+-- По топику, партиции и смещению можно найти исходное сообщение в Kafka.
 CREATE TABLE IF NOT EXISTS staging.spotify_errors
 (
     spotify_id Nullable(String),

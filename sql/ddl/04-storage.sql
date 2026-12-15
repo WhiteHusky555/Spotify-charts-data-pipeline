@@ -1,4 +1,6 @@
--- Месяц снимка определяет партицию. Основной запрос выбирает рынок и диапазон дней.
+-- Создаёт таблицу проверенных записей, из которой обе витрины получают данные.
+-- Одна запись описывает место трека в чарте конкретного рынка на дату снимка.
+
 CREATE TABLE IF NOT EXISTS storage.spotify_clean
 (
     spotify_id String,
@@ -35,7 +37,7 @@ CREATE TABLE IF NOT EXISTS storage.spotify_clean
     record_inserted_at DateTime64(3, 'Europe/Moscow') DEFAULT now64(3, 'Europe/Moscow'),
     INDEX idx_raw_window raw_record_inserted_at TYPE minmax GRANULARITY 1,
     INDEX idx_track spotify_id TYPE bloom_filter(0.01) GRANULARITY 1,
-    -- Для истории трека достаточно узкого набора колонок в другом порядке.
+    -- Проекция помогает найти историю одного трека по датам и рынкам.
     PROJECTION by_track
     (
         SELECT spotify_id, snapshot_date, market, daily_rank, popularity, duration_ms
