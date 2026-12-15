@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Все пути считаем от корня проекта, даже если lab вызван из другой папки.
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+source scripts/common.sh
+
+start() {
+    bash scripts/check.sh
+    bash scripts/download.sh
+
+    # Только после проверки CSV запрашиваем пароль и запускаем сервисы.
+    source scripts/services.sh
+    prepare_credentials
+    start_postgres
+    start_data_services
+    start_airflow
+    printf '%s\n' 'Airflow     http://127.0.0.1:28080' 'ClickHouse  http://127.0.0.1:28123' 'Пользователь: spotify'
+}
+
+case "${1:-help}" in
+    up) start ;;
+    check) bash scripts/check.sh ;;
+    download) bash scripts/download.sh ;;
+    status) compose ps -a ;;
+    down) compose stop ;;
+    help|-h|--help)
+        cat <<'HELP'
+bash ./lab <команда>
+
+  check     Проверить зависимости, Docker Compose и порты
+  download  Скачать CSV или проверить локальную копию
+  up        Проверить данные и запустить стенд
+  status    Показать состояние контейнеров
+  down      Остановить стенд с сохранением данных
+HELP
+        ;;
+    *) fail "Неизвестная команда $1. Выполни bash ./lab help" ;;
+esac

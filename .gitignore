@@ -1,0 +1,12 @@
+data/
+.env*
+!.env.example
+__pycache__/
+*.py[cod]
+*.log
+.venv/
+.pytest_cache/
+.idea/
+.vscode/
+/docs/
+/DESIGN.md

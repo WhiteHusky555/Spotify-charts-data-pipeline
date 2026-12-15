@@ -1,2 +1,59 @@
-# Spotify-charts-data-pipeline
-End-to-end data engineering pipeline for Spotify Charts analytics using Apache Kafka, ClickHouse, and Apache Airflow. Features streaming ingestion, data validation, incremental ETL, and analytical data marts.
+# Аналитика ежедневных чартов Spotify
+
+Стенд для обработки исторических чартов Spotify в Apache Kafka, ClickHouse и Apache Airflow. Одна строка в исходных данных описывает позицию трека на конкретном рынке в день снимка.
+
+Сейчас работает развёртывание инфраструктуры и загрузка исходного CSV. Генератор событий, таблицы ClickHouse и DAG появятся в следующих этапах. Сразу после запуска топик и список DAG пусты.
+
+## Запуск
+
+В Linux или Ubuntu под WSL2 нужны Bash, Docker Engine 25+, Docker Compose 2.20.2+, curl, OpenSSL и стандартные утилиты GNU. Порты 28080 и 28123 должны быть свободны. Python и клиенты сервисов устанавливаются в контейнеры.
+
+```bash
+git clone https://github.com/WhiteHusky555/Spotify-charts-data-pipeline.git
+cd Spotify-charts-data-pipeline
+bash ./lab up
+```
+
+Придумайте пароль при первом запуске. Ввод скрыт. При следующем запуске введите тот же пароль. Для запуска без терминала передайте его через переменную окружения `LAB_PASSWORD`. Не записывайте пароль в репозиторий.
+
+Скрипт загружает [Top_spotify_songs.csv](https://huggingface.co/datasets/VictorHu0602/spotifymusic_73countries) с Hugging Face и сверяет SHA-256 с закреплённой версией. Файл содержит 1 728 382 записи и 25 колонок, занимает 408 МБ. До успешной проверки данные остаются во временном файле. Повторный запуск проверяет локальную копию в `data/`. Если её содержимое изменилось, скрипт остановится. Переместите изменённый файл в другое место и повторите запуск.
+
+После проверки CSV скрипт запускает PostgreSQL, ClickHouse и Kafka, создаёт топик `spotify_stream` с тремя партициями и собирает образ Airflow. Затем он применяет миграции PostgreSQL и настраивает подключения `spotify_clickhouse` и `kafka_default`. Адреса появятся в терминале после проверки метаданных, scheduler и triggerer.
+
+| Сервис | Адрес на компьютере | Пользователь |
+|---|---|---|
+| Airflow | [127.0.0.1:28080](http://127.0.0.1:28080) | `spotify` |
+| ClickHouse, драйвер ClickHouse в DBeaver | `127.0.0.1:28123`, база `default` | `spotify` |
+
+Kafka и PostgreSQL доступны только в сети Docker. Для доступа к Airflow и ClickHouse с хоста используется пароль, заданный при запуске. Если для выхода в интернет нужен прокси, задайте `HTTPS_PROXY`, `HTTP_PROXY` и `NO_PROXY` в окружении. Для скачивания базовых образов настройте также прокси Docker Engine.
+
+## Утилиты развёртывания
+
+Команда `bash ./lab up` выполняет все шаги по порядку. Для диагностики можно запустить отдельную проверку.
+
+| Команда | Что делает |
+|---|---|
+| `bash ./lab check` | Проверяет зависимости, доступ к Docker, конфигурацию Compose и порты. Работает и на уже запущенном стенде |
+| `bash ./lab download` | Скачивает CSV с Hugging Face или проверяет SHA-256 локальной копии. Docker и пароль не нужны |
+| `bash ./lab status` | Показывает контейнеры проекта, включая остановленные |
+| `bash ./lab down` | Останавливает сервисы, сохраняя данные в томах |
+| `bash ./lab help` | Выводит справку по командам |
+
+Проверку окружения и загрузку данных можно вызвать напрямую через `bash scripts/check.sh` и `bash scripts/download.sh`. Файл [lab](lab) подключает общие функции из [common.sh](scripts/common.sh) и запускает сервисы через [services.sh](scripts/services.sh). Если CSV повреждён, запуск прерывается до запроса пароля.
+
+## Проверка и остановка
+
+```bash
+bash ./lab status
+curl -fsS http://127.0.0.1:28080/health
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server kafka:9092 --describe --topic spotify_stream
+```
+
+В списке должно быть шесть работающих сервисов. В ответе Airflow поля `metadatabase`, `scheduler` и `triggerer` должны иметь статус `healthy`. У топика ожидаются партиции 0, 1 и 2.
+
+```bash
+bash ./lab down
+```
+
+Остановка сохраняет контейнеры и именованные тома проекта `spotify-lab8`. Для продолжения снова выполните `bash ./lab up`.
