@@ -12,11 +12,12 @@ check_port() {
     fi
 }
 
-require_tools docker curl openssl sha256sum mktemp
-docker info >/dev/null || fail 'Docker Engine недоступен.'
+require_tools docker
+os_type=$(docker info --format '{{.OSType}}') || fail 'Docker Engine недоступен.'
+[[ $os_type == linux ]] || fail 'Переключите Docker на Linux containers.'
 docker compose version >/dev/null || fail 'Нужен Docker Compose v2.'
 # Проверяем конфигурацию без вывода переменных окружения.
 compose config --quiet
-check_port clickhouse 28123
-check_port webserver 28080
+check_port clickhouse 8123
+check_port webserver 8080
 echo 'Зависимости, Docker Compose и порты проверены'

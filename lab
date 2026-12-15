@@ -7,21 +7,22 @@ source scripts/common.sh
 
 start() {
     bash scripts/check.sh
-    bash scripts/download.sh
-
-    # Только после проверки CSV запрашиваем пароль и запускаем сервисы.
-    source scripts/services.sh
-    prepare_credentials
-    start_postgres
-    start_data_services
-    start_airflow
-    printf '%s\n' 'Airflow     http://127.0.0.1:28080' 'ClickHouse  http://127.0.0.1:28123' 'Пользователь: spotify'
+    if [[ -z ${LAB_PASSWORD:-} ]]; then
+        read -rsp 'Пароль стенда Spotify: ' LAB_PASSWORD || fail 'Задай LAB_PASSWORD в окружении.'
+        echo
+    fi
+    [[ -n $LAB_PASSWORD ]] || fail 'Пароль не может быть пустым.'
+    export LAB_PASSWORD
+    mkdir -p data dags
+    compose up --build -d --wait
+    printf '%s\n' 'Airflow     http://127.0.0.1:8080' 'ClickHouse  http://127.0.0.1:8123' 'Пользователь: spotify'
 }
 
 case "${1:-help}" in
     up) start ;;
     check) bash scripts/check.sh ;;
-    download) bash scripts/download.sh ;;
+    download) compose run --rm --no-deps download ;;
+    ddl) shift; bash scripts/ddl.sh "$@" ;;
     status) compose ps -a ;;
     down) compose stop ;;
     help|-h|--help)
@@ -31,6 +32,7 @@ bash ./lab <команда>
   check     Проверить зависимости, Docker Compose и порты
   download  Скачать CSV или проверить локальную копию
   up        Проверить данные и запустить стенд
+  ddl       Создать объекты ClickHouse (--print выводит SQL без выполнения)
   status    Показать состояние контейнеров
   down      Остановить стенд с сохранением данных
 HELP

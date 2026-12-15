@@ -3,47 +3,71 @@ name: spotify-lab8
 x-airflow: &airflow
   image: spotify-lab8-airflow:2.11.2
   pull_policy: never
-  restart: unless-stopped
+  entrypoint: ["/usr/bin/dumb-init", "--", "bash", "/lab/scripts/services.sh", "airflow"]
+  depends_on:
+    airflow-init:
+      condition: service_completed_successfully
   environment:
+    LAB_PASSWORD: ${LAB_PASSWORD:-}
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__CORE__DEFAULT_TIMEZONE: Europe/Moscow
-    AIRFLOW__CORE__FERNET_KEY: ${LAB_FERNET_KEY:-}
-    AIRFLOW__WEBSERVER__SECRET_KEY: ${LAB_WEB_KEY:-}
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: Europe/Moscow
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://spotify:${LAB_DB_PASSWORD:-}@postgres/spotify
     AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
     AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "15"
     AIRFLOW__CORE__PARALLELISM: "8"
     AIRFLOW__WEBSERVER__WORKERS: "2"
   volumes:
+    - ./scripts:/lab/scripts:ro
     - airflow_logs:/opt/airflow/logs
     - ./airflow/init.py:/opt/airflow/init.py:ro
+    - ./airflow/health.py:/opt/airflow/health.py:ro
     - ./dags:/opt/airflow/dags:ro
 
 services:
+  # Подготовка данных выполняется в Linux-контейнере на любой ОС.
+  download:
+    image: apache/airflow:2.11.2
+    user: "0:0"
+    entrypoint: ["bash", "/lab/scripts/download.sh"]
+    environment:
+      - HTTP_PROXY
+      - HTTPS_PROXY
+      - NO_PROXY
+    volumes:
+      - ./scripts:/lab/scripts:ro
+      - ./data:/lab/data
+
   postgres:
     image: postgres:13
+    entrypoint: ["bash", "/lab/scripts/services.sh", "postgres"]
+    depends_on:
+      download:
+        condition: service_completed_successfully
     environment:
       POSTGRES_DB: spotify
       POSTGRES_USER: spotify
-      POSTGRES_PASSWORD: ${LAB_DB_PASSWORD:-}
+      LAB_PASSWORD: ${LAB_PASSWORD:-}
     volumes:
+      - ./scripts:/lab/scripts:ro
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "spotify", "-d", "spotify"]
+      test: ["CMD", "bash", "/lab/scripts/services.sh", "check-postgres"]
       interval: 3s
       timeout: 3s
       retries: 30
 
   clickhouse:
-    image: clickhouse/clickhouse-server:24.8.14
+    image: &clickhouse-image clickhouse/clickhouse-server:24.8.14
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       CLICKHOUSE_USER: spotify
       CLICKHOUSE_PASSWORD: ${LAB_PASSWORD:-}
     ports:
-      - "127.0.0.1:28123:8123"
+      - "127.0.0.1:8123:8123"
     volumes:
       - clickhouse_data:/var/lib/clickhouse
     ulimits:
@@ -57,7 +81,10 @@ services:
       retries: 30
 
   kafka:
-    image: apache/kafka:3.9.1
+    image: &kafka-image apache/kafka:3.9.1
+    depends_on:
+      download:
+        condition: service_completed_successfully
     user: "0:0"
     environment:
       CLUSTER_ID: k6uYlgECRs6DYjI4pkPF6w
@@ -85,14 +112,45 @@ services:
       timeout: 15s
       retries: 3
 
-  scheduler:
+  kafka-init:
+    image: *kafka-image
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    command: ["--bootstrap-server", "kafka:9092", "--create", "--if-not-exists",
+              "--topic", "spotify_stream", "--partitions", "3", "--replication-factor", "1"]
+
+  ddl:
+    image: *clickhouse-image
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      CLICKHOUSE_PASSWORD: ${LAB_PASSWORD:-}
+    volumes:
+      - ./scripts:/lab/scripts:ro
+      - ./sql:/lab/sql:ro
+    entrypoint: ["bash", "/lab/scripts/ddl.sh"]
+    command: ["--apply"]
+
+  airflow-init:
     <<: *airflow
+    depends_on:
+      ddl:
+        condition: service_completed_successfully
     build:
       context: ./airflow
       args:
         - HTTP_PROXY
         - HTTPS_PROXY
         - NO_PROXY
+    command: ["bash", "-ec", "airflow db migrate && python /opt/airflow/init.py"]
+
+  scheduler:
+    <<: *airflow
     command: scheduler
 
   triggerer:
@@ -102,8 +160,15 @@ services:
   webserver:
     <<: *airflow
     command: webserver
+    healthcheck:
+      test: ["CMD", "python", "/opt/airflow/health.py"]
+      interval: 10s
+      start_period: 60s
+      start_interval: 4s
+      timeout: 7s
+      retries: 12
     ports:
-      - "127.0.0.1:28080:8080"
+      - "127.0.0.1:8080:8080"
 
 volumes:
   postgres_data:
