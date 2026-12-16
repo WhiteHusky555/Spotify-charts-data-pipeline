@@ -1,0 +1,14 @@
+# Дополнение к compose.yaml для тестов. ClickHouse доступен только в тестовой сети.
+services:
+  clickhouse:
+    ports: !reset []
+
+  # Выполняет проверки в том же образе, с которым работает генератор.
+  generator:
+    working_dir: /lab
+    entrypoint: ["python", "-B", "-m", "unittest", "discover", "-v", "-s"]
+    environment:
+      - LAB_PASSWORD
+    volumes:
+      - ./tests:/lab/tests:ro
+      - ./tests/fixtures:/lab/data:ro

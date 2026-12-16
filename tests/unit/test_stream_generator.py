@@ -4,16 +4,17 @@
 """
 
 import csv
+import fcntl
 import hashlib
 import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-import stream_generator as gen
+from scripts import stream_generator as gen
 
 
 class GeneratorTests(unittest.TestCase):
@@ -96,6 +97,62 @@ class GeneratorTests(unittest.TestCase):
         self.path.write_bytes(b"edited")
         with self.assertRaisesRegex(ValueError, "CSV"):
             self.send()
+        self.producer.produce.assert_not_called()
+
+    def test_injections_do_not_depend_on_batch_size(self):
+        # Одна отправка и несколько небольших должны дать один и тот же поток.
+        self.send(130)
+        expected = self.producer.produce.call_args_list
+        (self.root / "position.json").unlink()
+        self.producer.reset_mock()
+        for size in (9, 1, 15, 24, 2, 79):
+            self.send(size)
+
+        def messages(calls):
+            return [(c.args[0], c.kwargs["partition"], c.kwargs["value"]) for c in calls]
+
+        self.assertEqual(messages(expected), messages(self.producer.produce.call_args_list))
+
+    def test_wrong_column_count_is_rejected_before_delivery(self):
+        # Неполная строка не должна сдвинуть позицию всей порции.
+        self.path.write_bytes(b"name,artists\none,singer\ntwo\n")
+        digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        (self.root / "dataset.sha256").write_text(digest)
+        with self.assertRaisesRegex(ValueError, "2"):
+            self.send()
+        self.producer.produce.assert_not_called()
+        self.assertFalse((self.root / "position.json").exists())
+
+    def test_rejects_incompatible_position(self):
+        # Запрещает продолжение с позиции чужого файла или за концом CSV.
+        self.send(10)
+        state = self.root / "position.json"
+        saved = json.loads(state.read_text())
+        self.producer.reset_mock()
+        for change in ({"sha256": "other"}, {"offset": self.path.stat().st_size + 1},
+                       {"rows": -1}, {"messages": 9}, {"offset": True}):
+            with self.subTest(change=change):
+                state.write_text(json.dumps({**saved, **change}))
+                with self.assertRaises(ValueError):
+                    self.send()
+        self.producer.produce.assert_not_called()
+
+    def test_invalid_cli_options(self):
+        # Ошибочные параметры отклоняются до чтения CSV и отправки в Kafka.
+        for args in (["--count", "0"], ["--count", "-1"], ["--count", "x"],
+                     ["--broken", "--count", "1"], ["--broken", "--no-errors"]):
+            with self.subTest(args=args), patch("sys.argv", ["generator", *args]):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+                    gen.main()
+                self.assertEqual(exc.exception.code, 2)
+        self.producer.produce.assert_not_called()
+
+    def test_concurrent_run_is_rejected(self):
+        # Если другая копия уже читает CSV, вторая завершается до отправки.
+        with (self.root / "lock").open("a") as lock, patch("sys.argv", ["generator"]):
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(RuntimeError, "Уже запущен"):
+                gen.main()
         self.producer.produce.assert_not_called()
 
 

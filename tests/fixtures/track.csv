@@ -1,0 +1,2 @@
+spotify_id,name,artists,daily_rank,daily_movement,weekly_movement,country,snapshot_date,popularity,is_explicit,duration_ms,album_name,album_release_date,danceability,energy,key,loudness,mode,speechiness,acousticness,instrumentalness,liveness,valence,tempo,time_signature
+0000000000000000000001,"Трек, часть 1",Test Artist,7,-2,3,DE,2025-02-17,80,False,180000,Test Album,2024-01-15,0.64,0.75,4,-6.5,1,0.1,0.3,0.0,0.2,0.7,125.0,4

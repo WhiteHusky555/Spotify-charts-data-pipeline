@@ -1,0 +1,35 @@
+# Проверяет проект при отправке изменений, в pull request и по ручному запуску.
+name: Spotify CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Проверка Python, Bash, Compose и сборки SQL
+        run: |
+          python3 -m compileall -q airflow dags scripts tests
+          for file in lab scripts/*.sh tests/*.sh; do
+            bash -n "$file"
+          done
+          docker compose --profile tools config --quiet
+          bash ./lab ddl --print > "$RUNNER_TEMP/spotify-init.sql"
+          test -s "$RUNNER_TEMP/spotify-init.sql"
+
+      - name: Сборка общего образа Airflow и генератора
+        run: docker compose build airflow-init
+
+      - name: Тесты генератора, Kafka и ClickHouse
+        run: bash tests/run.sh
