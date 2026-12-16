@@ -11,7 +11,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import clickhouse_connect
+from confluent_kafka import Consumer, TopicPartition
 
+import airflow_api
 from scripts import stream_generator as gen
 
 
@@ -50,6 +52,7 @@ class PipelineTests(unittest.TestCase):
         if cls.client.query(query).row_count:
             raise RuntimeError("Для теста нужна пустая таблица spotify_raw")
 
+        cls.first_watcher = airflow_api.wait_for_sensor()
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "charts.csv"
@@ -104,3 +107,33 @@ class PipelineTests(unittest.TestCase):
         # Вся порция распределяется по двум представлениям, пустая страна допустима.
         result = self.client.query((HERE / "window.sql").read_text()).result_rows
         self.assertCountEqual(result, [("valid", 130, 1), ("errors", 18, 0)])
+
+    def test_airflow_and_repeat(self):
+        # Оба DAG должны завершить обработку, а watcher снова перейти к ожиданию.
+        runs, received = airflow_api.wait_for_batch(len(self.events))
+        self.assertCountEqual(received, [[r["_partition"], r["_offset"]] for r in self.events])
+        airflow_api.wait_for_sensor(exclude=self.first_watcher)
+        # Читаем подтверждённые смещения, не вступая в группу и не забирая сообщения.
+        for group in ("clickhouse_spotify_group", "airflow_kafka_watcher_group"):
+            consumer = Consumer({"bootstrap.servers": "kafka:9092", "group.id": group,
+                                 "enable.auto.commit": False})
+            try:
+                parts = [TopicPartition("spotify_stream", i) for i in range(3)]
+                for part in consumer.committed(parts, timeout=10):
+                    _, end = consumer.get_watermark_offsets(part, timeout=10)
+                    self.assertEqual(part.offset, end, f"{group}, партиция {part.partition}")
+            finally:
+                consumer.close()
+
+        totals = Counter()
+        for run in runs:
+            if run["state"] == "success":
+                totals.update(airflow_api.result(run))
+        self.assertEqual(totals, {"inserted_rows": 130, "inserted_errors": 18})
+
+        # Вторая обработка не должна увеличивать ни таблицы, ни показатели витрин.
+        sql = (HERE / "loaded.sql").read_text()
+        expected = (130, 18, 5, 14, 130, 129)
+        self.assertEqual(self.client.query(sql).first_row, expected)
+        self.assertEqual(airflow_api.rerun(), {"inserted_rows": 0, "inserted_errors": 0})
+        self.assertEqual(self.client.query(sql).first_row, expected)

@@ -7,7 +7,7 @@
 import json
 import os
 
-from airflow.models import Connection
+from airflow.models import Connection, DagBag
 from airflow.utils.session import create_session
 from airflow.www.app import cached_app
 from confluent_kafka.admin import AdminClient
@@ -65,7 +65,17 @@ def configure_connections(password):
         raise RuntimeError("Expected three partitions in spotify_stream")
 
 
+def verify_dags():
+    # Останавливает запуск, если Airflow не смог прочитать один из двух DAG проекта.
+    bag = DagBag(dag_folder="/opt/airflow/dags", include_examples=False)
+    required = {"spotify_kafka_watcher_dag", "spotify_incremental_etl_dag"}
+    missing = required.difference(bag.dags)
+    if missing or bag.import_errors:
+        raise RuntimeError(f"Недоступны DAG {sorted(missing)}, ошибки в {sorted(bag.import_errors)}")
+
+
 if __name__ == "__main__":
+    verify_dags()
     secret = os.environ["LAB_PASSWORD"]
     create_admin(secret)
     configure_connections(secret)

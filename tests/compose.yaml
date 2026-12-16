@@ -1,5 +1,14 @@
 # Дополнение к compose.yaml для тестов. ClickHouse доступен только в тестовой сети.
 services:
+  # Проверка использует вымышленный трек вместо загрузки большого CSV.
+  download:
+    entrypoint: ["test", "-s", "/lab/data/track.csv"]
+    volumes:
+      - ./tests/fixtures:/lab/data:ro
+
+  webserver:
+    ports: !reset []
+
   clickhouse:
     ports: !reset []
 
@@ -10,5 +19,7 @@ services:
     environment:
       - LAB_PASSWORD
     volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - ./sql/etl:/opt/airflow/sql/etl:ro
       - ./tests:/lab/tests:ro
       - ./tests/fixtures:/lab/data:ro

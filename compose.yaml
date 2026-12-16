@@ -27,6 +27,7 @@ x-airflow: &airflow
     - ./airflow/init.py:/opt/airflow/init.py:ro
     - ./airflow/health.py:/opt/airflow/health.py:ro
     - ./dags:/opt/airflow/dags:ro
+    - ./sql/etl:/opt/airflow/sql/etl:ro
 
 services:
   # Скачивает исходные чарты или проверяет уже сохранённый CSV.

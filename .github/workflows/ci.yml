@@ -31,5 +31,5 @@ jobs:
       - name: Сборка общего образа Airflow и генератора
         run: docker compose build airflow-init
 
-      - name: Тесты генератора, Kafka и ClickHouse
+      - name: Тесты генератора, Kafka, ClickHouse и DAG Airflow
         run: bash tests/run.sh

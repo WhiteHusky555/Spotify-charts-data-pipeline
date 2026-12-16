@@ -17,10 +17,8 @@ trap 'compose --profile tools down --volumes --remove-orphans' EXIT
 compose --profile tools config --quiet
 compose run --rm --no-deps -T generator tests/unit
 
-# Для проверки пути от CSV до ClickHouse достаточно одного брокера и одной базы.
-compose up -d --wait --wait-timeout 120 --no-deps kafka clickhouse
-compose run --rm --no-deps -T kafka-init
-compose run --rm --no-deps -T ddl
+# Проверяем запуск полного стенда, включая миграции, подключения и импорт DAG.
+compose up -d --no-build --wait --wait-timeout 240
 # Повторное развёртывание должно проходить на уже созданной схеме.
 compose run --rm --no-deps -T ddl
 compose run --rm --no-deps -T generator tests/integration
