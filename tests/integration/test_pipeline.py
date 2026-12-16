@@ -14,7 +14,7 @@ import clickhouse_connect
 from confluent_kafka import Consumer, TopicPartition
 
 import airflow_api
-from scripts import stream_generator as gen
+from scripts import benchmark, stream_generator as gen
 
 
 HERE = Path(__file__).parent
@@ -137,3 +137,37 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(self.client.query(sql).first_row, expected)
         self.assertEqual(airflow_api.rerun(), {"inserted_rows": 0, "inserted_errors": 0})
         self.assertEqual(self.client.query(sql).first_row, expected)
+
+    def test_benchmark(self):
+        # Ждём переноса строк, даже если этот тест запустили отдельно от проверки DAG.
+        airflow_api.wait_for_batch(len(self.events))
+        client = benchmark.ClickHouse("clickhouse", "spotify", os.environ["LAB_PASSWORD"])
+        self.addCleanup(client.http.close)
+        track = self.expected[1]["spotify_id"]
+        result = benchmark.measure(client, track, warmups=1, runs=2)
+        volume, daily, samples, plans = result
+        self.assertEqual(volume["raw_rows"], 148)
+        self.assertEqual(daily, [{"snapshot_date": "2025-02-17", "markets": 1,
+                                  "top10_markets": 1, "best_rank": 7}])
+        self.assertEqual(len(samples), 2 * len(benchmark.CASES))
+        self.assertEqual({row["run"] for row in samples}, {1, 2})
+        self.assertFalse(any(row["query_id"].startswith("warmup-") for row in samples))
+        for case in benchmark.CASES:
+            self.assertIn(f"=== {case} ", plans)
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "report"
+            benchmark.save(out, track, 1, 2, *result)
+            with (out / "runs.csv").open(encoding="utf-8-sig") as file:
+                self.assertEqual(len(list(csv.DictReader(file))), len(samples))
+        # У первого трека нет известной страны. Пустой результат нельзя принять за успех.
+        with self.assertRaisesRegex(RuntimeError, "не вернул строк"):
+            benchmark.measure(client, self.expected[0]["spotify_id"], warmups=0, runs=1)
+
+    def test_analytics(self):
+        airflow_api.wait_for_batch(len(self.events))
+        folder = benchmark.ROOT / "sql" / "analytics"
+        for path in sorted(folder.glob("*.sql")):
+            with self.subTest(query=path.name):
+                rows = self.client.query(path.read_text(encoding="utf-8")).row_count
+                self.assertEqual(rows, {"01-track-history.sql": 0, "02-top-tracks.sql": 10,
+                                        "03-market-month.sql": 1}[path.name])

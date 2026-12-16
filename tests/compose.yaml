@@ -21,5 +21,6 @@ services:
     volumes:
       - ./dags:/opt/airflow/dags:ro
       - ./sql/etl:/opt/airflow/sql/etl:ro
+      - ./sql:/lab/sql:ro
       - ./tests:/lab/tests:ro
       - ./tests/fixtures:/lab/data:ro
