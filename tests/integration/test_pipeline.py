@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,6 +34,10 @@ def make_sample(path):
         template = next(csv.DictReader(file))
     rows = [dict(template, spotify_id=f"{i:022d}", country="" if i == 1 else "DE")
             for i in range(1, 131)]
+    # Проверяем границы целых и малые доли в научной записи на пути через Kafka.
+    rows[1].update(acousticness="3.45e-06", instrumentalness="0.00000001",
+                   loudness="-54.341", tempo="236.089", daily_movement="-49",
+                   weekly_movement="49", duration_ms="939666", key="-1")
     with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=template.keys())
         writer.writeheader()
@@ -171,3 +176,27 @@ class PipelineTests(unittest.TestCase):
                 rows = self.client.query(path.read_text(encoding="utf-8")).row_count
                 self.assertEqual(rows, {"01-track-history.sql": 0, "02-top-tracks.sql": 10,
                                         "03-market-month.sql": 1}[path.name])
+
+    def test_column_types(self):
+        # Связанные слои должны одинаково понимать адрес сообщения и ключи витрин.
+        airflow_api.wait_for_batch(len(self.events))
+        query = (benchmark.ROOT / "sql/checks/80-types.sql").read_text(encoding="utf-8")
+        schema = {}
+        for db, table, column, kind in self.client.query(query).result_rows:
+            schema.setdefault(f"{db}.{table}", {})[column] = kind
+        for table in ("spotify_queue", "spotify_raw", "spotify_errors"):
+            for name in self.expected[0]:
+                self.assertEqual(schema[f"staging.{table}"][name], "Nullable(String)")
+        clean = schema["storage.spotify_clean"]
+        for name, kind in {
+            "spotify_id": "FixedString(22)", "daily_rank": "UInt8", "popularity": "UInt8",
+            "daily_movement": "Int8", "weekly_movement": "Int8", "key": "Int8",
+            "time_signature": "UInt8", "mode": "UInt8", "duration_ms": "UInt32",
+            "_partition": "UInt8", "_offset": "UInt64",
+        }.items():
+            self.assertEqual(clean[name], kind, name)
+        self.assertEqual(schema["data_marts.track_daily"]["spotify_id"], clean["spotify_id"])
+        self.assertEqual(schema["data_marts.market_daily"]["market"], clean["market"])
+        row = self.client.query((HERE / "typed.sql").read_text()).first_row
+        self.assertEqual(row, (Decimal("0.00000345"), Decimal("0.00000001"), Decimal("-54.341"),
+                               Decimal("236.089"), -49, 49, 939666, -1))

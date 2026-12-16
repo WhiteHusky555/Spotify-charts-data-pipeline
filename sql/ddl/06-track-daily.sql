@@ -5,7 +5,7 @@
 CREATE TABLE IF NOT EXISTS data_marts.track_daily
 (
     snapshot_date Date,
-    spotify_id String,
+    spotify_id FixedString(22), -- ID занимает ровно 22 байта, как и ключ трека в spotify_clean.
     markets_state AggregateFunction(uniqExact, String),
     top10_state AggregateFunction(uniqExactIf, String, UInt8),
     best_rank_state AggregateFunction(min, UInt8)

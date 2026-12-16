@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS data_marts.market_daily
 (
     snapshot_date Date,
     market LowCardinality(String),
+    -- Состояния принимают исходные типы из clean. Сумма длительностей может превысить UInt32, поэтому sumMerge возвращает UInt64.
     entries_state AggregateFunction(count),
     duration_state AggregateFunction(sum, UInt32),
     popularity_state AggregateFunction(avg, UInt8),

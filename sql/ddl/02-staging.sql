@@ -1,6 +1,7 @@
 -- Создаёт две таблицы для разбора входящего потока и поиска причин брака.
 -- В spotify_raw попадают все сообщения из Kafka, в том числе битый JSON.
 
+-- Nullable(String) сохраняет исходный текст даже при ошибке формата, а NULL обозначает отсутствие значения.
 CREATE TABLE IF NOT EXISTS staging.spotify_raw
 (
     spotify_id Nullable(String),
