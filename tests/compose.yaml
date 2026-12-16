@@ -16,8 +16,7 @@ services:
   generator:
     working_dir: /lab
     entrypoint: ["python", "-B", "-m", "unittest", "discover", "-v", "-s"]
-    environment:
-      - LAB_PASSWORD
+    env_file: ./admin.env
     volumes:
       - ./dags:/opt/airflow/dags:ro
       - ./sql/etl:/opt/airflow/sql/etl:ro

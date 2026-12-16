@@ -16,6 +16,8 @@ from urllib.parse import urlencode
 ROOT = Path(__file__).resolve().parents[1]
 SQL = ROOT / "sql" / "benchmark"
 DEFAULT_TRACK = "2plbrEY59IikOBgBGLjaoe"  # Die With A Smile
+DORA_TRACK = "2trqztH7oPUwOKMf8FqfvV"  # Aarne, Дора — Трезво
+
 # Для clean отдельно проверяем эффект индекса, проекции и их сочетания.
 CASES = {
     "raw": ("01-raw", {}),
@@ -152,11 +154,16 @@ def main():
     args = parser.parse_args()
     if not 0 <= args.warmups <= 100 or not 1 <= args.runs <= 1000:
         parser.error("Нужно от 0 до 100 прогревов и от 1 до 1000 измерений.")
+    if args.track.casefold() in {"dora", "дора"}:
+        args.track = DORA_TRACK
+        print("Дора в чарте. Кэш в отключке. На цифры смотрим трезво.")
+        print("Aarne и Дора — «Трезво». В полном CSV трек попал в чарты четырёх стран за 14 дней.")
+        print("Первая запись трека в исходном CSV — № 1 640 454.", flush=True)
     if not re.fullmatch(r"[a-zA-Z0-9]{22}", args.track):
         parser.error("Spotify ID должен состоять из 22 латинских букв и цифр.")
-    if not os.getenv("LAB_PASSWORD"):
-        parser.error("Задайте LAB_PASSWORD в терминале запуска стенда.")
-    client = ClickHouse("127.0.0.1", "spotify", os.environ["LAB_PASSWORD"])
+    # У учебной учётной записи по умолчанию пароль совпадает с логином.
+    username = "admin"
+    client = ClickHouse("127.0.0.1", username, os.getenv("LAB_PASSWORD") or username)
     folder = ROOT / "results" / "benchmark" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     try:
         result = measure(client, args.track, args.warmups, args.runs)

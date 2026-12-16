@@ -22,9 +22,9 @@ for file in "${files[@]}"; do
     else
         echo "DDL: $file"
         if [[ ${1:-} == --apply ]]; then
-            clickhouse-client --host clickhouse --user spotify --multiquery < "$file"
+            clickhouse-client --host clickhouse --user "$CLICKHOUSE_USER" --multiquery < "$file"
         else
-            compose exec -T clickhouse clickhouse-client --user spotify --multiquery < "$file"
+            compose exec -T clickhouse bash -c 'exec clickhouse-client --user "$CLICKHOUSE_USER" --multiquery' < "$file"
         fi
     fi
 done

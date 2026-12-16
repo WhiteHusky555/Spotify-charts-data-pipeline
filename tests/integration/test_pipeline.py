@@ -50,7 +50,7 @@ class PipelineTests(unittest.TestCase):
     def setUpClass(cls):
         # Все проверки читают один поток, отправленный двумя последовательными порциями.
         cls.client = clickhouse_connect.get_client(
-            host="clickhouse", username="spotify", password=os.environ["LAB_PASSWORD"],
+            host="clickhouse", username=os.environ["LAB_USER"], password=os.environ["LAB_PASSWORD"],
         )
         cls.addClassCleanup(cls.client.close)
         query = (HERE / "messages.sql").read_text()
@@ -146,7 +146,7 @@ class PipelineTests(unittest.TestCase):
     def test_benchmark(self):
         # Ждём переноса строк, даже если этот тест запустили отдельно от проверки DAG.
         airflow_api.wait_for_batch(len(self.events))
-        client = benchmark.ClickHouse("clickhouse", "spotify", os.environ["LAB_PASSWORD"])
+        client = benchmark.ClickHouse("clickhouse", os.environ["LAB_USER"], os.environ["LAB_PASSWORD"])
         self.addCleanup(client.http.close)
         track = self.expected[1]["spotify_id"]
         result = benchmark.measure(client, track, warmups=1, runs=2)

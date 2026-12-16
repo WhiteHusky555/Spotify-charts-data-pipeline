@@ -1,0 +1,93 @@
+# Общие настройки служб Airflow, включая доступ к DAG и журналам задач.
+x-airflow: &airflow
+  image: &airflow-image spotify-lab8-airflow:2.11.2
+  pull_policy: never
+  entrypoint: ["/usr/bin/dumb-init", "--", "bash", "/lab/scripts/services.sh", "airflow"]
+  depends_on:
+    airflow-init:
+      condition: service_completed_successfully
+  env_file: ./admin.env
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: Europe/Moscow
+    AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: Europe/Moscow
+    AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+    AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "15"
+    AIRFLOW__CORE__PARALLELISM: "8"
+    AIRFLOW__WEBSERVER__WORKERS: "2"
+  volumes:
+    - ./scripts:/lab/scripts:ro
+    - airflow_logs:/opt/airflow/logs
+    - ./airflow/init.py:/opt/airflow/init.py:ro
+    - ./airflow/health.py:/opt/airflow/health.py:ro
+    - ./dags:/opt/airflow/dags:ro
+    - ./sql/etl:/opt/airflow/sql/etl:ro
+
+services:
+  # Хранит настройки Airflow, состояния задач и историю запусков DAG.
+  postgres:
+    image: postgres:13
+    entrypoint: ["bash", "/lab/scripts/services.sh", "postgres"]
+    depends_on:
+      download:
+        condition: service_completed_successfully
+    env_file: ./admin.env
+    environment:
+      POSTGRES_DB: spotify
+    volumes:
+      - ./scripts:/lab/scripts:ro
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "bash", "/lab/scripts/services.sh", "check-postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # По команде пользователя отправляет в Kafka следующую порцию CSV и примеры ошибок.
+  generator:
+    profiles: ["tools"]
+    image: *airflow-image
+    pull_policy: never
+    entrypoint: ["python", "-B", "/lab/scripts/stream_generator.py"]
+    volumes:
+      - ./scripts:/lab/scripts:ro
+      - ./data:/lab/data:ro
+      - generator_state:/opt/airflow/generator_state
+
+  # Готовит базу Airflow, создаёт администратора и проверяет доступ к Kafka и ClickHouse.
+  airflow-init:
+    <<: *airflow
+    depends_on:
+      ddl:
+        condition: service_completed_successfully
+    build:
+      context: ./airflow
+      args:
+        - HTTP_PROXY
+        - HTTPS_PROXY
+        - NO_PROXY
+    command: ["bash", "-ec", "airflow db migrate && python /opt/airflow/init.py"]
+
+  # Планирует запуски DAG и передаёт готовые задачи на выполнение.
+  scheduler:
+    <<: *airflow
+    command: scheduler
+
+  # Следит за событиями, которых ждут отложенные задачи Airflow.
+  triggerer:
+    <<: *airflow
+    command: triggerer
+
+  # Открывает интерфейс Airflow и API на порту 8080.
+  webserver:
+    <<: *airflow
+    command: webserver
+    healthcheck:
+      test: ["CMD", "python", "/opt/airflow/health.py"]
+      interval: 10s
+      start_period: 60s
+      start_interval: 4s
+      timeout: 7s
+      retries: 12

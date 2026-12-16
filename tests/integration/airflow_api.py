@@ -16,7 +16,7 @@ def api(dag, suffix="", *, payload=None):
     response = requests.request(
         "GET" if payload is None else "POST",
         f"http://webserver:8080/api/v1/dags/{dag}/dagRuns{suffix}",
-        auth=("spotify", os.environ["LAB_PASSWORD"]),
+        auth=(os.environ["LAB_USER"], os.environ["LAB_PASSWORD"]),
         json=payload,
         timeout=10,
     )

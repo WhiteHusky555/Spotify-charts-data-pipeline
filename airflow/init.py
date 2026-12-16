@@ -13,19 +13,19 @@ from airflow.www.app import cached_app
 from confluent_kafka.admin import AdminClient
 
 
-def create_admin(password):
-    # При повторном запуске сохраняет существующую учётную запись spotify.
+def create_admin(username, password):
+    # При повторном запуске сохраняет существующую учётную запись администратора.
     security = cached_app().appbuilder.sm
-    if not security.find_user(username="spotify"):
+    if not security.find_user(username=username):
         user = security.add_user(
-            "spotify", "Spotify", "Charts", "spotify@localhost",
+            username, "Spotify", "Charts", f"{username}@localhost",
             security.find_role("Admin"), password,
         )
         if not user:
             raise RuntimeError("Airflow administrator creation failed")
 
 
-def configure_connections(password):
+def configure_connections(username, password):
     # Создаёт или обновляет подключения, которые будут использовать задачи Airflow.
     kafka = {
         "bootstrap.servers": "kafka:9092",
@@ -37,7 +37,7 @@ def configure_connections(password):
     connections = [
         Connection(
             conn_id="spotify_clickhouse", conn_type="clickhouse",
-            host="clickhouse", port=8123, login="spotify", password=password,
+            host="clickhouse", port=8123, login=username, password=password,
         ),
         Connection(conn_id="kafka_default", conn_type="kafka", extra=json.dumps(kafka)),
     ]
@@ -76,7 +76,8 @@ def verify_dags():
 
 if __name__ == "__main__":
     verify_dags()
+    username = os.environ["LAB_USER"]
     secret = os.environ["LAB_PASSWORD"]
-    create_admin(secret)
-    configure_connections(secret)
+    create_admin(username, secret)
+    configure_connections(username, secret)
     print("Airflow connections verified")
