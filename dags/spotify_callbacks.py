@@ -11,10 +11,19 @@ def alert(context):
                   task.dag_id, task.run_id, task.task_id, task.try_number)
 
 
-DEFAULT_ARGS = {
+WATCHER_DEFAULT_ARGS = {
     "retries": 2,
     "retry_delay": timedelta(seconds=15),
     "sla": timedelta(minutes=10),
+    "on_failure_callback": alert,
+}
+
+
+ETL_DEFAULT_ARGS = {
+    "retries": 1,
+    "retry_delay": timedelta(minutes=2),
+    "retry_exponential_backoff": True,
+    "sla": timedelta(minutes=15),
     "on_failure_callback": alert,
 }
 

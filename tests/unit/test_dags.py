@@ -1,6 +1,7 @@
 """Проверки графа задач и правил обработки без запущенных сервисов."""
 
 import unittest
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -25,7 +26,15 @@ class DagTests(unittest.TestCase):
             for key in ("sla", "retry_delay", "on_failure_callback"):
                 self.assertTrue(dag.default_args[key])
         self.assertEqual(self.watcher.schedule_interval, "@continuous")
-        self.assertEqual(self.etl.schedule_interval, "*/15 * * * *")
+        # Автоматический запуск ETL идёт только через watcher. Проверяем настройки каждой задачи после импорта DAG.
+        self.assertIsNone(self.etl.schedule_interval)
+        for task in self.etl.tasks:
+            with self.subTest(task=task.task_id):
+                self.assertEqual(task.retries, 1)
+                self.assertEqual(task.retry_delay, timedelta(minutes=2))
+                self.assertTrue(task.retry_exponential_backoff)
+                self.assertEqual(task.sla, timedelta(minutes=15))
+                self.assertIsNotNone(task.on_failure_callback)
         upper = self.etl.get_task("load_group.get_max_raw_inserted_at")
         self.assertIn("max(record_inserted_at)", upper.sql)
         self.assertTrue(upper.do_xcom_push)
@@ -74,6 +83,19 @@ class DagTests(unittest.TestCase):
                     etl.check_results.function(window, 1, errors)
             variable.set.assert_not_called()
 
+    def test_errors_only_window(self):
+        # Если все сообщения попали в карантин, окно тоже должно закрыться.
+        import spotify_incremental_etl_dag as etl
+        window = {"bounds": {"start_ms": 9, "end_ms": 12},
+                  "before": {"clean_rows": 0, "error_rows": 0}}
+        with (patch.object(etl, "client"), patch.object(etl, "balance") as stats,
+              patch.object(etl, "Variable") as variable):
+            variable.get.return_value = "10"
+            stats.return_value = dict(events=2, clean_rows=0, error_rows=2, missing=0)
+            self.assertEqual(etl.check_results.function(window, 0, 2),
+                             {"inserted_rows": 0, "inserted_errors": 2})
+            variable.set.assert_called_once_with(etl.CHECKPOINT, "12")
+
     def test_partial_retry_counts_only_new_rows(self):
         # При восстановлении чистые строки уже записаны, осталось загрузить карантин.
         import spotify_incremental_etl_dag as etl
@@ -92,7 +114,7 @@ class DagTests(unittest.TestCase):
 
     def test_failure_notification(self):
         from spotify_callbacks import alert
-        ti = SimpleNamespace(dag_id="spotify", run_id="retry", task_id="load", try_number=3)
+        ti = SimpleNamespace(dag_id="spotify", run_id="retry", task_id="load", try_number=2)
         with self.assertLogs(level="ERROR") as log:
             alert({"ti": ti})
         self.assertIn("[ALERT] DAG=spotify run=retry task=load", log.output[0])

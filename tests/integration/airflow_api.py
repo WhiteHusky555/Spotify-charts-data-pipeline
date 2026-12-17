@@ -51,7 +51,7 @@ def wait_for_sensor(exclude=None, timeout=180):
 
 
 def wait_for_batch(size, timeout=180):
-    # Собираем все контрольные порции. Расписание может успеть обработать данные раньше watcher.
+    # Собираем все контрольные порции. Одна отправка может разбудить watcher несколько раз.
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         runs = api(ETL, "?order_by=-execution_date&limit=50")["dag_runs"]

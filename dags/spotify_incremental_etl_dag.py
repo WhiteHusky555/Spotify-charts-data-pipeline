@@ -12,7 +12,7 @@ from airflow.models import Variable
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from airflow.sensors.python import PythonSensor
 
-from spotify_callbacks import DEFAULT_ARGS
+from spotify_callbacks import ETL_DEFAULT_ARGS
 
 
 CONNECTION = "spotify_clickhouse"
@@ -29,7 +29,7 @@ def query(name):
 
 
 def raw_ready(dag_run):
-    # При ручном и плановом запусках обрабатываем всё, что уже есть в raw.
+    # При ручном запуске без координат обрабатываем накопившиеся записи из raw.
     coordinates = (dag_run.conf or {}).get("coordinates", [])
     if not isinstance(coordinates, list) or len(coordinates) > 100:
         raise ValueError("Ожидался список из не более чем 100 адресов Kafka")
@@ -119,15 +119,15 @@ def notify(result):
 with DAG(
     dag_id="spotify_incremental_etl_dag",
     start_date=datetime(2025, 1, 1, tzinfo=timezone.utc),
-    schedule="*/15 * * * *",
+    schedule=None,
     max_active_runs=1,
     catchup=False,
     is_paused_upon_creation=False,
-    default_args=DEFAULT_ARGS,
+    default_args=ETL_DEFAULT_ARGS,
     template_searchpath=[str(SQL)],
     tags=["spotify", "etl"],
 ) as dag:
-    # По сигналу Kafka ждём именно полученные адреса. Расписание подбирает запоздалые записи.
+    # После сигнала watcher ждём записи с переданными адресами Kafka.
     wait = PythonSensor(
         task_id="wait_for_raw",
         python_callable=raw_ready,

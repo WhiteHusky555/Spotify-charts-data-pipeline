@@ -7,7 +7,7 @@ from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 from airflow.providers.apache.kafka.operators.consume import ConsumeFromTopicOperator
 from airflow.providers.apache.kafka.sensors.kafka import AwaitMessageSensor
 
-from spotify_callbacks import DEFAULT_ARGS
+from spotify_callbacks import WATCHER_DEFAULT_ARGS
 
 
 TOPIC = "spotify_stream"
@@ -20,7 +20,7 @@ with DAG(
     max_active_runs=1,
     catchup=False,
     is_paused_upon_creation=False,
-    default_args=DEFAULT_ARGS,
+    default_args=WATCHER_DEFAULT_ARGS,
     render_template_as_native_obj=True,
     tags=["spotify", "kafka"],
 ) as dag:

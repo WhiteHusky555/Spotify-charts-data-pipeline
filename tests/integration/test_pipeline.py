@@ -58,6 +58,8 @@ class PipelineTests(unittest.TestCase):
             raise RuntimeError("Для теста нужна пустая таблица spotify_raw")
 
         cls.first_watcher = airflow_api.wait_for_sensor()
+        if airflow_api.api(airflow_api.ETL)["dag_runs"]:
+            raise AssertionError("ETL запустился до первого сообщения Kafka")
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "charts.csv"
@@ -132,6 +134,7 @@ class PipelineTests(unittest.TestCase):
 
         totals = Counter()
         for run in runs:
+            self.assertTrue(run["conf"].get("coordinates"), "ETL запустился без сигнала watcher")
             if run["state"] == "success":
                 totals.update(airflow_api.result(run))
         self.assertEqual(totals, {"inserted_rows": 130, "inserted_errors": 18})
